@@ -3,7 +3,7 @@
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { ChannelType, Constants, MessageType } from 'discord.js'
+import { ChannelType, Constants, MessageReferenceType, MessageType } from 'discord.js'
 
 export const STATE_DIR = mkdtempSync(join(tmpdir(), 'discord-channel-test-'))
 process.env.DISCORD_STATE_DIR = STATE_DIR
@@ -127,6 +127,7 @@ export function mkMsg(o: MsgOpts = {}): any {
     attachments: new Map((o.attachments ?? []).map((a, i) => [String(i), a])),
     embeds: o.embeds ?? [],
     reference: o.reference ?? null,
+    messageSnapshots: new Map(),
     mentions: {
       users,
       has: (u: any, opts?: { ignoreEveryone?: boolean }) =>
@@ -153,6 +154,27 @@ export function mkMsg(o: MsgOpts = {}): any {
       return { id: '300000000000000009', name: opts.name }
     },
   }
+  return msg
+}
+
+/** A forward as Discord sends it: empty content, the original in a snapshot keyed by its id. */
+export function mkForward(
+  snapshot: { content?: string; embeds?: any[]; attachments?: any[] },
+  o: MsgOpts & { fromChannelId?: string; fromMessageId?: string } = {},
+): any {
+  const messageId = o.fromMessageId ?? '600000000000000001'
+  const msg = mkMsg({ content: '', ...o })
+  msg.reference = { type: MessageReferenceType.Forward, channelId: o.fromChannelId ?? '200000000000000099', messageId }
+  msg.messageSnapshots = new Map([
+    [
+      messageId,
+      {
+        content: snapshot.content ?? '',
+        embeds: snapshot.embeds ?? [],
+        attachments: new Map((snapshot.attachments ?? []).map((a, i) => [`s${i}`, a])),
+      },
+    ],
+  ])
   return msg
 }
 

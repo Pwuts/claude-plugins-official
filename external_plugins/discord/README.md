@@ -15,6 +15,7 @@ This is a fork of the [official Discord plugin](https://github.com/anthropics/cl
 - Tell someone who @mentions the bot in a channel it isn't opted into why nothing happens, instead of leaving them in silence.
 - Let a channel deliver other bots' and webhooks' messages with `--allow-bots`, so an alert feed reaches the assistant.
 - Carry an embed's title, description, fields and footer as text, so a bot (Sentry among them) that posts its whole alert as an embed with no `content` doesn't arrive empty.
+- Deliver a forwarded message's text, embeds and attachments, marked `forwarded`, where it used to arrive empty.
 - Receive emoji reactions as events in channels opted in with `--reactions` — a 👍 is often the whole reply.
 - Hold a busy chat's messages and deliver the burst as one event with `batchQuietMs`, so a room full of people talking to each other doesn't cost a turn per line. A message aimed at the bot skips the wait.
 - Post replies without link preview cards by default, so a message carrying ten links doesn't take over the channel.
@@ -137,6 +138,7 @@ the bot is not addressed to the assistant.
 | `event` / `reaction` / `on_own_message` | Present on a reaction event: `event="reaction"`, the emoji, and whether it landed on a message the bot sent. Opt in per channel with `--reactions`. |
 | `author_is_bot` | `true` when another bot or a webhook posted it — only ever present in a channel opted in with `--allow-bots`. |
 | `system` | Present when Discord posted the message itself, naming its type in snake case (`channel_name_change`, `channel_pinned_message`, `thread_created`, …). The author is whoever triggered it, and the text is kept: a rename's text is the new name. |
+| `forwarded` / `forward_chat_id` / `forward_message_id` | Present when the message is a forward: `forwarded="true"`, with the original's channel and message id. A forward has no `reply_to`. |
 | `attachment_count` / `attachments` | Present when the message has attachments; see below. |
 | `batch` / `message_count` | Present when several messages were held and delivered together, each in its own `<message>` tag inside. Off unless `batchQuietMs` is set — see [ACCESS.md](./ACCESS.md#batching-inbound-messages). |
 
@@ -144,6 +146,11 @@ When the message carries an embed — a bot alert like Sentry's, or Discord's ow
 link preview — its title (with URL), description, fields (`name: value`) and
 footer text are appended to the message text, separated by a blank line from
 whatever `content` carried. A message with no embeds is unaffected.
+
+A forward's own `content` is empty: Discord carries the original in a snapshot,
+without its author. Its text and embed text become the message text, after
+any text the forwarder's message carried itself, and its attachments are listed
+with the message's own.
 
 ## Tools exposed to the assistant
 
@@ -154,9 +161,9 @@ whatever `content` carried. A message with no embeds is unaffected.
 | `edit_message` | Edit a message the bot previously sent. Useful for "working…" → result progress updates. Only works on the bot's own messages. |
 | `create_thread` | Start a thread on a channel, optionally branching off a message (`message_id`). Takes `name` and `auto_archive_duration` (60 / 1440 / 4320 / 10080 minutes, default 4320). Returns the thread ID — pass it as `chat_id` to reply inside the thread. Threads inherit their parent channel's opt-in, so a new one delivers straight away. |
 | `delete_message` | Delete a message the bot sent. Anyone else's is refused — even in a channel where Discord's Manage Messages permission would allow it. |
-| `fetch_messages` | Pull recent history from a channel (oldest-first). Capped at 100 per call; page further back with `before` (the id of the oldest line returned). Each line includes the message ID so the model can `reply_to` it; messages with attachments are marked `+Natt`, and Discord's own messages `system=<type>`. Discord's search API isn't exposed to bots, so this is the only lookback. |
+| `fetch_messages` | Pull recent history from a channel (oldest-first). Capped at 100 per call; page further back with `before` (the id of the oldest line returned). Each line includes the message ID so the model can `reply_to` it; messages with attachments are marked `+Natt`, Discord's own messages `system=<type>`, and forwards `forwarded`, with the original's text. Discord's search API isn't exposed to bots, so this is the only lookback. |
 | `list_threads` | List a channel's threads, active first then recently archived, with their ids. |
-| `download_attachment` | Download all attachments from a specific message by ID to `~/.claude/channels/discord/inbox/`. Returns file paths + metadata. Use when `fetch_messages` shows a message has attachments. |
+| `download_attachment` | Download all attachments from a specific message by ID to `~/.claude/channels/discord/inbox/`, a forwarded message's included. Returns file paths + metadata. Use when `fetch_messages` shows a message has attachments. |
 
 Inbound messages trigger a typing indicator automatically — Discord shows
 "botname is typing…" while the assistant works on a response.
