@@ -1,6 +1,7 @@
+import { readFileSync } from 'fs'
 import { expect, test, beforeEach, afterAll } from 'bun:test'
 import { ChannelType, MessageFlags, MessageType } from 'discord.js'
-import { BOT_ID, cleanup, mkChannel, mkMsg, writeAccess } from './harness'
+import { BOT_ID, cleanup, mkChannel, mkForward, mkMsg, writeAccess } from './harness'
 import { callTool, client, gate } from '../server'
 
 client.user = { id: BOT_ID, username: 'claude' } as any
@@ -146,6 +147,33 @@ test('fetch_messages marks a system message in the history', async () => {
   const rows = text(await callTool('fetch_messages', { channel: CHANNEL })).split('\n')
   expect(rows.find(r => r.includes('(id: 6'))).toContain('release plan: notes  (id: 6 system=channel_name_change)')
   expect(rows.find(r => r.includes('(id: 5'))).toEndWith('(id: 5)')
+})
+
+test('fetch_messages shows a forward\'s original text and marks it forwarded', async () => {
+  const att = { id: '9', name: 'trace.log', contentType: 'text/plain', size: 4096, url: 'https://cdn.example/trace.log' }
+  const fwd = mkForward({ content: 'first line\nsecond line', attachments: [att] }, { id: '7' })
+  serveChannels(mkChannel({ id: CHANNEL, messages: { '7': fwd } }))
+  const out = text(await callTool('fetch_messages', { channel: CHANNEL }))
+  expect(out).toEndWith('first line ⏎ second line  (id: 7 +1att forwarded)')
+})
+
+test('download_attachment fetches a forwarded message\'s attachments', async () => {
+  const att = { id: '9', name: 'trace.log', contentType: 'text/plain', size: 5, url: 'https://cdn.example/trace.log' }
+  serveChannels(mkChannel({ id: CHANNEL, messages: { '7': mkForward({ attachments: [att] }, { id: '7' }) } }))
+  const realFetch = globalThis.fetch
+  const fetched: string[] = []
+  globalThis.fetch = (async (url: string) => {
+    fetched.push(url)
+    return new Response('hello')
+  }) as any
+  try {
+    const out = text(await callTool('download_attachment', { chat_id: CHANNEL, message_id: '7' }))
+    expect(fetched).toEqual(['https://cdn.example/trace.log'])
+    expect(out).toStartWith('downloaded 1 attachment(s):')
+    expect(readFileSync(out.split('\n')[1]!.trim().split('  ')[0]!, 'utf8')).toBe('hello')
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })
 
 test('list_threads reports active and archived threads', async () => {

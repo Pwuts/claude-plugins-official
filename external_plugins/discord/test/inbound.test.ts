@@ -1,6 +1,6 @@
 import { expect, test, beforeEach, afterAll } from 'bun:test'
 import { ChannelType, MessageType } from 'discord.js'
-import { BOT_ID, captureNotifications, cleanup, mkChannel, mkEmbed, mkMsg, writeAccess } from './harness'
+import { BOT_ID, captureNotifications, cleanup, mkChannel, mkEmbed, mkForward, mkMsg, writeAccess } from './harness'
 import { client, defaultAccess, embedText, handleInbound, inboundMeta, mcp } from '../server'
 
 client.user = { id: BOT_ID, username: 'claude' } as any
@@ -206,4 +206,46 @@ test('a message with no embeds is unchanged', async () => {
   } finally {
     capture.restore()
   }
+})
+
+async function deliver(msg: any): Promise<{ content: string; meta: Record<string, string> }> {
+  const capture = captureNotifications(mcp)
+  try {
+    await handleInbound(msg)
+    expect(capture.notes.length).toBe(1)
+    return capture.notes[0].params
+  } finally {
+    capture.restore()
+  }
+}
+
+test('a forward arrives with the original text and points at the original, not as a reply', async () => {
+  const { content, meta } = await deliver(
+    mkForward({ content: 'rate limit hit 40 times\nfrom one key' }, { authorId: OWNER, fromChannelId: '777', fromMessageId: '888' }),
+  )
+  expect(content).toBe('rate limit hit 40 times\nfrom one key')
+  expect(meta.forwarded).toBe('true')
+  expect(meta.forward_chat_id).toBe('777')
+  expect(meta.forward_message_id).toBe('888')
+  expect(meta.reply_to).toBeUndefined()
+})
+
+test('a forwarded embed arrives as the embed text', async () => {
+  const { content } = await deliver(
+    mkForward({ embeds: [mkEmbed({ title: 'high error rate', url: 'https://sentry.io/issues/123' })] }, { authorId: OWNER }),
+  )
+  expect(content).toBe('high error rate (https://sentry.io/issues/123)')
+})
+
+test('a forwarded attachment is listed in meta like one of the message\'s own', async () => {
+  const att = { id: '9', name: 'trace.log', contentType: 'text/plain', size: 4096, url: 'https://cdn.example/trace.log' }
+  const { content, meta } = await deliver(mkForward({ attachments: [att] }, { authorId: OWNER }))
+  expect(content).toBe('(attachment)')
+  expect(meta.attachment_count).toBe('1')
+  expect(meta.attachments).toBe('trace.log (text/plain, 4KB)')
+})
+
+test('the forwarder\'s own comment comes before the forwarded text', async () => {
+  const { content } = await deliver(mkForward({ content: 'original words' }, { authorId: OWNER, content: 'look at this' }))
+  expect(content).toBe('look at this\n\noriginal words')
 })
