@@ -160,11 +160,16 @@ export function mkMsg(o: MsgOpts = {}): any {
 /** A forward as Discord sends it: empty content, the original in a snapshot keyed by its id. */
 export function mkForward(
   snapshot: { content?: string; embeds?: any[]; attachments?: any[] },
-  o: MsgOpts & { fromChannelId?: string; fromMessageId?: string } = {},
+  o: MsgOpts & { fromChannelId?: string; fromMessageId?: string; fromGuildId?: string } = {},
 ): any {
   const messageId = o.fromMessageId ?? '600000000000000001'
   const msg = mkMsg({ content: '', ...o })
-  msg.reference = { type: MessageReferenceType.Forward, channelId: o.fromChannelId ?? '200000000000000099', messageId }
+  msg.reference = {
+    type: MessageReferenceType.Forward,
+    channelId: o.fromChannelId ?? '200000000000000099',
+    messageId,
+    guildId: o.fromGuildId,
+  }
   msg.messageSnapshots = new Map([
     [
       messageId,

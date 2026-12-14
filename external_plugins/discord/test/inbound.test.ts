@@ -230,6 +230,15 @@ test('a forward arrives with the original text and points at the original, not a
   expect(meta.reply_to).toBeUndefined()
 })
 
+test.each([
+  ['another server', '900000000000000001'],
+  ['a DM', undefined],
+])('a forward from %s names the origin server only when Discord gives one', async (_, fromGuildId) => {
+  const { meta } = await deliver(mkForward({ content: 'original words' }, { authorId: OWNER, fromGuildId }))
+  if (fromGuildId) expect(meta.forward_guild_id).toBe(fromGuildId)
+  else expect(Object.keys(meta)).not.toContain('forward_guild_id')
+})
+
 test('a forwarded embed arrives as the embed text', async () => {
   const { content } = await deliver(
     mkForward({ embeds: [mkEmbed({ title: 'high error rate', url: 'https://sentry.io/issues/123' })] }, { authorId: OWNER }),

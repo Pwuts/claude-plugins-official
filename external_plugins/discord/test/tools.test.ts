@@ -149,12 +149,19 @@ test('fetch_messages marks a system message in the history', async () => {
   expect(rows.find(r => r.includes('(id: 5'))).toEndWith('(id: 5)')
 })
 
-test('fetch_messages shows a forward\'s original text and marks it forwarded', async () => {
+test.each([
+  ['another server', '900000000000000001', 'forwarded from guild=900000000000000001 channel=777 message=888'],
+  ['a DM', undefined, 'forwarded from channel=777 message=888'],
+])('fetch_messages shows a forward from %s with its text and origin, and a plain row with neither', async (_, fromGuildId, mark) => {
   const att = { id: '9', name: 'trace.log', contentType: 'text/plain', size: 4096, url: 'https://cdn.example/trace.log' }
-  const fwd = mkForward({ content: 'first line\nsecond line', attachments: [att] }, { id: '7' })
-  serveChannels(mkChannel({ id: CHANNEL, messages: { '7': fwd } }))
-  const out = text(await callTool('fetch_messages', { channel: CHANNEL }))
-  expect(out).toEndWith('first line ⏎ second line  (id: 7 +1att forwarded)')
+  const fwd = mkForward(
+    { content: 'first line\nsecond line', attachments: [att] },
+    { id: '7', fromGuildId, fromChannelId: '777', fromMessageId: '888' },
+  )
+  serveChannels(mkChannel({ id: CHANNEL, messages: { '5': mkMsg({ id: '5', content: 'hi' }), '7': fwd } }))
+  const rows = text(await callTool('fetch_messages', { channel: CHANNEL })).split('\n')
+  expect(rows.find(r => r.includes('(id: 7'))).toEndWith(`first line ⏎ second line  (id: 7 +1att ${mark})`)
+  expect(rows.find(r => r.includes('(id: 5'))).toEndWith('hi  (id: 5)')
 })
 
 test('download_attachment fetches a forwarded message\'s attachments', async () => {
